@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>a_maze_ing — DFS vs Wilson</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap');
+
+:root{
+  --bg-void:#050a06;
+  --bg-panel:#0b120d;
+  --bg-raised:#101c13;
+  --bg-well:#0e1811;
+  --green:#3ef2a0;
+  --green-dim:#1f7a54;
+  --amber:#f2b33e;
+  --moss:#6fa86b;
+  --cyan:#5fd4f0;
+  --ink:#d9ffe8;
+  --ink-dim:#5c7d68;
+  --wall:#8fefc0;
+  --border:#1a2b1f;
+  --mono:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+*{box-sizing:border-box;}
+
+body{
+  margin:0;
+  min-height:100vh;
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -10%, #0e2015 0%, transparent 60%),
+    var(--bg-void);
+  font-family:var(--mono);
+  color:var(--ink);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:28px 16px;
+}
+
+.term{
+  width:100%;
+  max-width:640px;
+  background:var(--bg-panel);
+  border:1px solid var(--border);
+  border-radius:10px;
+  overflow:hidden;
+  box-shadow:0 0 0 1px rgba(62,242,160,0.04), 0 20px 60px -20px rgba(0,0,0,0.8), 0 0 80px -30px rgba(62,242,160,0.15);
+  position:relative;
+}
+
+/* --- title bar --- */
+.titlebar{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:11px 14px;
+  background:var(--bg-raised);
+  border-bottom:1px solid var(--border);
+}
+.dots{display:flex;gap:6px;}
+.dot{width:10px;height:10px;border-radius:50%;opacity:0.85;}
+.dot.r{background:#f2543e;}
+.dot.y{background:#f2b33e;}
+.dot.g{background:#3ef2a0;}
+.titletext{
+  flex:1;
+  text-align:center;
+  font-size:11px;
+  letter-spacing:0.14em;
+  color:var(--ink-dim);
+  text-transform:uppercase;
+  user-select:none;
+}
+.titletext b{color:var(--ink);font-weight:600;}
+
+/* --- algo tabs --- */
+.tabs{
+  display:flex;
+  border-bottom:1px solid var(--border);
+  background:var(--bg-panel);
+}
+.tab{
+  flex:1;
+  padding:10px 8px;
+  background:transparent;
+  border:none;
+  border-right:1px solid var(--border);
+  color:var(--ink-dim);
+  font-family:var(--mono);
+  font-size:12px;
+  font-weight:600;
+  letter-spacing:0.08em;
+  cursor:pointer;
+  transition:color .15s ease, background .15s ease;
+  position:relative;
+}
+.tab:last-child{border-right:none;}
+.tab .k{opacity:0.55;font-weight:500;margin-right:6px;}
+.tab:hover{color:var(--ink);background:rgba(62,242,160,0.04);}
+.tab.active{color:var(--green);background:rgba(62,242,160,0.07);}
+.tab.active::after{
+  content:'';
+  position:absolute;left:0;right:0;bottom:-1px;height:2px;
+  background:var(--green);
+  box-shadow:0 0 8px var(--green);
+}
+
+/* --- status row --- */
+.status{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:10px 16px 6px;
+  font-size:11px;
+  letter-spacing:0.1em;
+  color:var(--ink-dim);
+  text-transform:uppercase;
+}
+.status .phase{color:var(--amber);font-weight:600;}
+.status .phase[data-solving="1"]{color:var(--cyan);}
+.progress-track{
+  margin:0 16px 12px;
+  height:4px;
+  background:var(--bg-well);
+  border-radius:2px;
+  overflow:hidden;
+  border:1px solid var(--border);
+}
+.progress-fill{
+  height:100%;
+  width:0%;
+  background:linear-gradient(90deg, var(--green-dim), var(--green));
+  transition:width .16s ease;
+  box-shadow:0 0 8px var(--green);
+}
+
+/* --- grid --- */
+.gridwrap{
+  display:flex;
+  justify-content:center;
+  padding:6px 16px 10px;
+  position:relative;
+}
+.crt-overlay{
+  position:absolute;inset:6px 16px 10px;
+  pointer-events:none;
+  background:repeating-linear-gradient(
+    to bottom,
+    rgba(0,0,0,0) 0px,
+    rgba(0,0,0,0) 2px,
+    rgba(0,0,0,0.12) 3px
+  );
+  border-radius:6px;
+  mix-blend-mode:multiply;
+}
+svg{max-width:420px;width:100%;display:block;}
+.cell{transition:fill .22s ease, opacity .22s ease;}
+.wall-line{transition:opacity .28s ease;stroke:var(--wall);stroke-width:3;stroke-linecap:round;filter:drop-shadow(0 0 2px rgba(143,239,192,0.55));}
+.outer{stroke:var(--wall);stroke-width:2.5;fill:none;opacity:0.9;}
+.cursor{transition:x .16s ease, y .16s ease, opacity .16s ease;}
+.endlabel{font-family:var(--mono);font-weight:700;font-size:15px;fill:var(--ink-dim);letter-spacing:0.05em;}
+
+.fnbadge{
+  margin:2px 16px 8px;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:10.5px;
+  letter-spacing:0.04em;
+  color:var(--cyan);
+  background:rgba(95,212,240,0.08);
+  border:1px solid rgba(95,212,240,0.25);
+  border-radius:5px;
+  padding:3px 9px;
+}
+.fnbadge::before{content:'ƒ';color:var(--cyan);font-weight:700;}
+
+/* --- console log --- */
+.console{
+  margin:0 16px 12px;
+  background:var(--bg-well);
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:10px 12px;
+  min-height:64px;
+  font-size:12px;
+  line-height:1.65;
+}
+.console .line{color:var(--ink-dim);white-space:pre-wrap;}
+.console .line.now{color:var(--green);}
+.console .line.now::before{content:'> ';color:var(--green-dim);}
+.console .line:not(.now)::before{content:'  ';}
+.caret{display:inline-block;width:7px;height:13px;background:var(--green);vertical-align:-2px;margin-left:2px;animation:blink 1s steps(1) infinite;}
+@keyframes blink{0%,49%{opacity:1;}50%,100%{opacity:0;}}
+
+/* --- controls --- */
+.controls{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:0 16px 12px;
+  flex-wrap:wrap;
+}
+button.ctl{
+  font-family:var(--mono);
+  font-size:12px;
+  font-weight:600;
+  letter-spacing:0.04em;
+  color:var(--ink);
+  background:var(--bg-raised);
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:9px 12px;
+  cursor:pointer;
+  transition:border-color .15s ease, color .15s ease, background .15s ease;
+  display:flex;align-items:center;gap:6px;
+}
+button.ctl:hover:not(:disabled){border-color:var(--green-dim);color:var(--green);}
+button.ctl:active:not(:disabled){transform:translateY(1px);}
+button.ctl:disabled{opacity:0.32;cursor:default;}
+button.ctl.play{background:rgba(62,242,160,0.1);border-color:var(--green-dim);color:var(--green);}
+button.ctl.play.on{background:rgba(242,179,62,0.12);border-color:var(--amber);color:var(--amber);}
+.spacer{flex:1;}
+
+.speedwrap{
+  display:flex;align-items:center;gap:8px;
+  font-size:11px;color:var(--ink-dim);letter-spacing:0.08em;
+  padding:0 16px 14px;
+}
+input[type=range]{
+  flex:1;
+  -webkit-appearance:none;
+  height:4px;
+  background:var(--bg-well);
+  border:1px solid var(--border);
+  border-radius:2px;
+  outline:none;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;
+  width:14px;height:14px;border-radius:50%;
+  background:var(--green);
+  box-shadow:0 0 8px var(--green);
+  cursor:pointer;
+  border:2px solid var(--bg-panel);
+}
+input[type=range]::-moz-range-thumb{
+  width:14px;height:14px;border-radius:50%;
+  background:var(--green);border:2px solid var(--bg-panel);cursor:pointer;
+}
+
+/* --- legend / keybinds box, echoing the real CLI --- */
+.legend{
+  margin:0 16px 16px;
+  border:1px solid var(--border);
+  border-radius:6px;
+  overflow:hidden;
+  font-size:11px;
+}
+.legend .row{
+  display:flex;
+  padding:7px 12px;
+  gap:14px;
+  border-bottom:1px solid var(--border);
+  align-items:center;
+  flex-wrap:wrap;
+}
+.legend .row:last-child{border-bottom:none;}
+.legend .row.head{background:var(--bg-raised);color:var(--ink-dim);letter-spacing:0.12em;text-transform:uppercase;font-weight:600;}
+.legend .chip{display:flex;align-items:center;gap:6px;color:var(--ink-dim);}
+.legend .sw{width:9px;height:9px;border-radius:2px;flex:none;}
+.legend .k{
+  font-weight:700;color:var(--ink);background:var(--bg-well);
+  border:1px solid var(--border);border-radius:4px;
+  padding:1px 6px;font-size:10px;
+}
+
+@media (max-width:420px){
+  .tab .k{display:none;}
+  .titletext{font-size:10px;}
+}
+</style>
+</head>
+<body>
+
+<div class="term">
+  <div class="titlebar">
+    <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+    <div class="titletext">a_maze_ing — <b>génération &amp; résolution</b></div>
+    <div style="width:44px"></div>
+  </div>
+
+  <div class="tabs">
+    <button type="button" class="tab active" id="tab-dfs"><span class="k">[D]</span>DFS (backtracker)</button>
+    <button type="button" class="tab" id="tab-wilson"><span class="k">[W]</span>Wilson (LERW)</button>
+  </div>
+
+  <div class="status">
+    <span>Statut: <span class="phase" id="phase-label">génération</span></span>
+    <span id="step-label">étape 0 / 0</span>
+  </div>
+  <div class="progress-track"><div class="progress-fill" id="progress"></div></div>
+
+  <div class="gridwrap">
+    <div class="crt-overlay"></div>
+    <svg id="svg-root" viewBox="0 0 480 480" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+
+  <div class="fnbadge" id="fnbadge">fn</div>
+  <div class="console" id="console"></div>
+
+  <div class="controls">
+    <button type="button" class="ctl" id="btn-reset" title="Réinitialiser (R)">↺ reset</button>
+    <button type="button" class="ctl" id="btn-prev" title="Précédent (←)">‹ préc</button>
+    <button type="button" class="ctl play" id="btn-play" title="Lecture (Espace)">▶ lecture</button>
+    <button type="button" class="ctl" id="btn-next" title="Suivant (→)">suiv ›</button>
+    <div class="spacer"></div>
+  </div>
+  <div class="speedwrap">
+    <span>rapide</span>
+    <input type="range" id="speed" min="40" max="400" value="160" step="10">
+    <span>lent</span>
+  </div>
+
+  <div class="legend">
+    <div class="row head"><span>légende</span></div>
+    <div class="row">
+      <span class="chip"><span class="sw" style="background:#3ef2a0;box-shadow:0 0 6px #3ef2a0"></span>curseur</span>
+      <span class="chip"><span class="sw" style="background:#f2b33e"></span>marche en cours</span>
+      <span class="chip"><span class="sw" style="background:#6fa86b"></span>dans le labyrinthe</span>
+      <span class="chip"><span class="sw" style="background:#5fd4f0"></span>chemin BFS</span>
+    </div>
+    <div class="row">
+      <span class="chip"><span class="k">ESPACE</span>lecture/pause</span>
+      <span class="chip"><span class="k">← →</span>étape</span>
+      <span class="chip"><span class="k">R</span>reset</span>
+      <span class="chip"><span class="k">D / W</span>algorithme</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+var N=6, cs=64, ox=48, oy=48;
+var SVG_NS="http://www.w3.org/2000/svg";
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function key(a,b){var A=a[0]*100+a[1],B=b[0]*100+b[1];var p=A<B?a:b,q=A<B?b:a;return p[0]+'_'+p[1]+'-'+q[0]+'_'+q[1];}
+function neighborsOf(c){var r=c[0],col=c[1];var l=[];if(r>0)l.push([r-1,col]);if(r<N-1)l.push([r+1,col]);if(col>0)l.push([r,col-1]);if(col<N-1)l.push([r,col+1]);return l;}
+function dirName(from,to){
+  if(to[0]<from[0])return 'north';
+  if(to[0]>from[0])return 'south';
+  if(to[1]>from[1])return 'east';
+  return 'west';
+}
+function oppositeDir(d){return {north:'south',south:'north',east:'west',west:'east'}[d];}
+
+function bfsPath(fullOpen){
+  var start=[0,0],end=[N-1,N-1];
+  var q=[start];var parent={};parent[start.join(',')]=null;
+  while(q.length){
+    var c=q.shift();
+    if(c[0]===end[0]&&c[1]===end[1])break;
+    var nbs=neighborsOf(c);
+    for(var i=0;i<nbs.length;i++){var n=nbs[i];if(fullOpen[key(c,n)]&&!(n.join(',') in parent)){parent[n.join(',')]=c;q.push(n);}}
+  }
+  var path=[];var node=end;
+  while(node){path.unshift(node);node=parent[node.join(',')];}
+  return path;
+}
+
+function buildTimeline(genSteps){
+  var cumOpen=[];var acc={};
+  genSteps.forEach(function(s){
+    (s.openedEdges||[]).forEach(function(e){acc[key(e[0],e[1])]=true;});
+    var copy={};for(var k in acc)copy[k]=true;
+    cumOpen.push(copy);
+  });
+  var fullOpen=cumOpen[cumOpen.length-1];
+  var path=bfsPath(fullOpen);
+  var solveSteps=path.map(function(_,i){return {phase:'solve',pathIndexUpTo:i};});
+  var timeline=genSteps.map(function(s){return {phase:'gen',cur:s.cur,highlight:s.highlight,text:s.text};}).concat(solveSteps);
+  return {timeline:timeline,cumOpen:cumOpen,fullOpen:fullOpen,path:path};
+}
+
+function genDFS(){
+  var rand=mulberry32(20260801);
+  var visited=[];for(var i=0;i<N;i++)visited.push(new Array(N).fill(false));
+  var stack=[[0,0]];visited[0][0]=true;
+  var steps=[{cur:[0,0],highlight:[{c:[0,0],role:'walk'},],openedEdges:[],text:'move_stack = [(0,0)] — cellule de départ empilée.',fn:'DFSearch.generate_maze()'}];
+  while(stack.length){
+    var cur=stack[stack.length-1];
+    var nb=neighborsOf(cur).filter(function(n){return !visited[n[0]][n[1]];});
+    if(nb.length>0){
+      var pick=nb[Math.floor(rand()*nb.length)];
+      var dir=dirName(cur,pick);
+      visited[pick[0]][pick[1]]=true;stack.push(pick);
+      steps.push({cur:pick,highlight:stack.map(function(p){return {c:p,role:'walk'};}),openedEdges:[[cur,pick]],
+        text:'get_available_cells('+cur+') → voisin '+dir+' choisi. current_cell.'+dir+' = True ; next_cell.'+oppositeDir(dir)+' = True. move_stack.append('+pick+') — pile: '+(stack.length)+' cellule(s).',
+        fn:'random_walk() (récursif interne à DFSearch)'});
+    } else {
+      stack.pop();
+      steps.push({cur:stack.length?stack[stack.length-1]:null,highlight:stack.map(function(p){return {c:p,role:'walk'};}),openedEdges:[],
+        text:'get_available_cells('+cur+') = {} (aucun voisin libre). move_stack.pop() → retour à '+(stack.length?stack[stack.length-1]:'∅')+'. Backtrack.',
+        fn:'random_walk() — remontée de récursion'});
+    }
+  }
+  return steps;
+}
+
+function genWilson(){
+  var rand=mulberry32(7);
+  var existing={};existing['0_0']=true;
+  var unvisited=[];for(var r=0;r<N;r++)for(var c=0;c<N;c++)if(!(r===0&&c===0))unvisited.push([r,c]);
+  var steps=[{cur:[0,0],highlight:[{c:[0,0],role:'maze'}],openedEdges:[],
+    text:'existing_maze = {(0,0)} — première cellule ajoutée directement, sans marche.',fn:'WilsonsAlgorithm.generate_maze()'}];
+  var guard=0;
+  function inMaze(cell){return existing[cell[0]+'_'+cell[1]];}
+  function highlightNow(walk){var h=[];for(var k in existing){var parts=k.split('_');h.push({c:[+parts[0],+parts[1]],role:'maze'});}walk.forEach(function(p){h.push({c:p,role:'walk'});});return h;}
+  while(unvisited.length&&guard<4000){
+    guard++;
+    var startIdx=Math.floor(rand()*unvisited.length);
+    var walk=[unvisited[startIdx]];
+    steps.push({cur:walk[0],highlight:highlightNow(walk),openedEdges:[],
+      text:'walk_start = '+walk[0]+' (tiré parmi unvisited, '+unvisited.length+' restantes). move_stack = ['+walk[0]+'].',
+      fn:'random_looperased_walk() — nouvelle marche'});
+    while(guard<4000){
+      guard++;
+      var last=walk[walk.length-1];
+      var nbs=neighborsOf(last);
+      var next=nbs[Math.floor(rand()*nbs.length)];
+      var dir=dirName(last,next);
+      var loopIdx=-1;
+      for(var w=0;w<walk.length;w++){if(walk[w][0]===next[0]&&walk[w][1]===next[1]){loopIdx=w;break;}}
+      if(loopIdx>=0){
+        var erased=walk.length-1-loopIdx;
+        walk=walk.slice(0,loopIdx+1);
+        steps.push({cur:walk[walk.length-1],highlight:highlightNow(walk),openedEdges:[],
+          text:'newest = '+next+' déjà présent dans move_stack → boucle. while(newest in move_stack): pop() ×'+erased+'. Boucle effacée, move_stack revient à '+next+'.',
+          fn:'random_looperased_walk() — effacement de boucle'});
+      } else {
+        walk.push(next);
+        steps.push({cur:next,highlight:highlightNow(walk),openedEdges:[],
+          text:'adjacent = get_available_cells('+last+'). choice = "'+dir+'". movements.append("'+dir+'"); move_stack.append('+next+').',
+          fn:'random_looperased_walk() — extension de la marche'});
+        if(inMaze(next)){
+          var edges=[];for(var e=0;e<walk.length-1;e++)edges.push([walk[e],walk[e+1]]);
+          walk.forEach(function(p){existing[p[0]+'_'+p[1]]=true;});
+          unvisited=unvisited.filter(function(p){return !existing[p[0]+'_'+p[1]];});
+          steps.push({cur:next,highlight:highlightNow([]),openedEdges:edges,
+            text:next+' ∈ existing_maze → add_walk_to_maze() : '+edges.length+' mur(s) cassé(s) en une passe (pour chaque paire, cell.dir=True + voisin.opposé=True). existing_maze grossit de '+edges.length+', unvisited: '+unvisited.length+' restantes.',
+            fn:'add_walk_to_maze()'});
+          break;
+        }
+      }
+    }
+  }
+  return steps;
+}
+
+var dfsData=buildTimeline(genDFS());
+var wilsonData=buildTimeline(genWilson());
+var current=dfsData, idx=0, playing=false, timer=null, delay=160;
+var logHistory=[];
+
+/* ---------- persistent SVG build ---------- */
+var svg=document.getElementById('svg-root');
+function svgEl(tag,attrs){
+  var el=document.createElementNS(SVG_NS,tag);
+  for(var k in attrs)el.setAttribute(k,attrs[k]);
+  return el;
+}
+
+svg.appendChild(svgEl('rect',{x:ox,y:oy,width:N*cs,height:N*cs,class:'outer',rx:4}));
+
+var cellEls=[];
+for(var r=0;r<N;r++){
+  cellEls.push([]);
+  for(var c=0;c<N;c++){
+    var rect=svgEl('rect',{
+      x:ox+c*cs+2, y:oy+r*cs+2, width:cs-4, height:cs-4, rx:3,
+      class:'cell', fill:'#0e1811'
+    });
+    svg.appendChild(rect);
+    cellEls[r].push(rect);
+  }
+}
+
+var vWalls={}, hWalls={};
+for(var r=0;r<N;r++){
+  for(var c=0;c<N-1;c++){
+    var x=ox+(c+1)*cs;
+    var line=svgEl('line',{x1:x,y1:oy+r*cs+6,x2:x,y2:oy+(r+1)*cs-6,class:'wall-line'});
+    svg.appendChild(line);
+    vWalls[key([r,c],[r,c+1])]=line;
+  }
+}
+for(var r=0;r<N-1;r++){
+  for(var c=0;c<N;c++){
+    var y=oy+(r+1)*cs;
+    var line=svgEl('line',{x1:ox+c*cs+6,y1:y,x2:ox+(c+1)*cs-6,y2:y,class:'wall-line'});
+    svg.appendChild(line);
+    hWalls[key([r,c],[r+1,c])]=line;
+  }
+}
+
+var glowFilter=svgEl('filter',{id:'glow',x:'-60%',y:'-60%',width:'220%',height:'220%'});
+glowFilter.appendChild(svgEl('feGaussianBlur',{stdDeviation:'4',result:'blur'}));
+var merge=svgEl('feMerge',{});
+merge.appendChild(svgEl('feMergeNode',{in:'blur'}));
+merge.appendChild(svgEl('feMergeNode',{in:'SourceGraphic'}));
+glowFilter.appendChild(merge);
+var defs=svgEl('defs',{});
+defs.appendChild(glowFilter);
+svg.insertBefore(defs, svg.firstChild);
+
+var cursor=svgEl('rect',{
+  x:ox+2, y:oy+2, width:cs-4, height:cs-4, rx:3,
+  class:'cursor', fill:'#3ef2a0', opacity:'0.55', filter:'url(#glow)'
+});
+svg.appendChild(cursor);
+
+svg.appendChild(svgEl('text',{x:ox+cs/2, y:oy+cs/2+5, 'text-anchor':'middle', class:'endlabel'})).textContent='E';
+var labelE=svg.lastChild;
+svg.appendChild(svgEl('text',{x:ox+(N-1)*cs+cs/2, y:oy+(N-1)*cs+cs/2+5, 'text-anchor':'middle', class:'endlabel'})).textContent='S';
+var labelS=svg.lastChild;
+
+/* ---------- render ---------- */
+function roleColor(role){
+  if(role==='walk')return '#f2b33e';
+  if(role==='maze')return '#3d5c3f';
+  return '#0e1811';
+}
+
+function render(){
+  var timeline=current.timeline;
+  idx=Math.max(0,Math.min(idx,timeline.length-1));
+  var entry=timeline[idx];
+  var isGen=entry.phase==='gen';
+
+  document.getElementById('phase-label').textContent=isGen?'génération':'résolution (BFS)';
+  document.getElementById('phase-label').setAttribute('data-solving', isGen?'0':'1');
+  document.getElementById('step-label').textContent='étape '+(idx+1)+' / '+timeline.length;
+  document.getElementById('progress').style.width=(100*(idx+1)/timeline.length)+'%';
+
+  var openEdges,cur,hlMap={},pathSet=null,text,fnName;
+  if(isGen){
+    openEdges=current.cumOpen[idx];
+    cur=entry.cur;
+    (entry.highlight||[]).forEach(function(h){hlMap[h.c[0]+'_'+h.c[1]]=h.role;});
+    text=entry.text;
+    fnName=entry.fn||(current===dfsData?'DFSearch.generate_maze()':'WilsonsAlgorithm.generate_maze()');
+  } else {
+    fnName='BFS.pathfind()';
+    openEdges=current.fullOpen;
+    cur=current.path[entry.pathIndexUpTo];
+    pathSet={};current.path.slice(0,entry.pathIndexUpTo+1).forEach(function(p){pathSet[p[0]+'_'+p[1]]=true;});
+    var stepN=entry.pathIndexUpTo+1;
+    var total=current.path.length;
+    if(stepN===1){
+      text='queue = deque([entry]) ; parent = {entry: None}. current = queue.popleft() = '+cur+'.';
+    } else if(stepN===total){
+      text='current == end → reconstruction : on remonte parent[node] jusqu\'à None, path.reverse(). Chemin complet: '+total+' cases.';
+    } else {
+      text='current = queue.popleft() = '+cur+'. Voisins accessibles (murs ouverts) ajoutés à parent{} puis à queue si pas déjà connus.';
+    }
+  }
+
+  for(var r=0;r<N;r++){
+    for(var c=0;c<N;c++){
+      var k=r+'_'+c;
+      var fill='#0e1811';
+      if(pathSet&&pathSet[k])fill='#5fd4f0';
+      else if(hlMap[k])fill=roleColor(hlMap[k]);
+      cellEls[r][c].setAttribute('fill',fill);
+      cellEls[r][c].setAttribute('opacity', fill==='#0e1811'?'1':'0.9');
+    }
+  }
+
+  for(var kk in vWalls) vWalls[kk].style.opacity = openEdges[kk] ? '0' : '1';
+  for(var kk in hWalls) hWalls[kk].style.opacity = openEdges[kk] ? '0' : '1';
+
+  if(cur){
+    cursor.setAttribute('x', ox+cur[1]*cs+2);
+    cursor.setAttribute('y', oy+cur[0]*cs+2);
+    cursor.setAttribute('opacity','0.9');
+    cursor.setAttribute('fill', isGen?'#3ef2a0':'#5fd4f0');
+  } else {
+    cursor.setAttribute('opacity','0');
+  }
+
+  document.getElementById('fnbadge').textContent=fnName;
+
+  logHistory.unshift(text);
+  logHistory=logHistory.slice(0,4);
+  var html='';
+  for(var i=0;i<logHistory.length;i++){
+    var isNow=i===0;
+    html+='<div class="line'+(isNow?' now':'')+'" style="opacity:'+(1-i*0.28)+'">'+logHistory[i]+(isNow?'<span class="caret"></span>':'')+'</div>';
+  }
+  document.getElementById('console').innerHTML=html;
+
+  document.getElementById('btn-prev').disabled=idx===0;
+  document.getElementById('btn-next').disabled=idx===timeline.length-1;
+}
+
+function resetLog(){logHistory=[];}
+
+/* ---------- controls ---------- */
+function stopPlay(){
+  playing=false;clearInterval(timer);
+  var b=document.getElementById('btn-play');
+  b.classList.remove('on');
+  b.innerHTML='▶ lecture';
+}
+function startPlay(){
+  playing=true;
+  var b=document.getElementById('btn-play');
+  b.classList.add('on');
+  b.innerHTML='⏸ pause';
+  timer=setInterval(function(){
+    if(idx<current.timeline.length-1){idx++;render();}
+    else{stopPlay();}
+  },delay);
+}
+function togglePlay(){playing?stopPlay():startPlay();}
+function step(d){
+  stopPlay();
+  idx=Math.max(0,Math.min(current.timeline.length-1, idx+d));
+  render();
+}
+function resetAll(){
+  stopPlay();idx=0;resetLog();render();
+}
+function switchAlgo(which){
+  stopPlay();
+  current = which==='wilson' ? wilsonData : dfsData;
+  idx=0; resetLog();
+  document.getElementById('tab-dfs').classList.toggle('active', which!=='wilson');
+  document.getElementById('tab-wilson').classList.toggle('active', which==='wilson');
+  render();
+}
+
+document.getElementById('btn-next').addEventListener('click',function(){step(1);});
+document.getElementById('btn-prev').addEventListener('click',function(){step(-1);});
+document.getElementById('btn-reset').addEventListener('click',resetAll);
+document.getElementById('btn-play').addEventListener('click',togglePlay);
+document.getElementById('tab-dfs').addEventListener('click',function(){switchAlgo('dfs');});
+document.getElementById('tab-wilson').addEventListener('click',function(){switchAlgo('wilson');});
+document.getElementById('speed').addEventListener('input',function(e){
+  delay=parseInt(e.target.value,10);
+  if(playing){stopPlay();startPlay();}
+});
+
+document.addEventListener('keydown',function(e){
+  if(e.key===' '){e.preventDefault();togglePlay();}
+  else if(e.key==='ArrowRight'){step(1);}
+  else if(e.key==='ArrowLeft'){step(-1);}
+  else if(e.key.toLowerCase()==='r'){resetAll();}
+  else if(e.key.toLowerCase()==='d'){switchAlgo('dfs');}
+  else if(e.key.toLowerCase()==='w'){switchAlgo('wilson');}
+});
+
+render();
+})();
+</script>
+</body>
+</html>
